@@ -78,9 +78,20 @@ scene.add(welt.group);
 
 const env = createEnvironment(renderer, scene, { preset: PARAMS.get('light') || 'morning', scale: Math.max(40, welt.ausdehnung) });
 
-// Kamera: schräg von Süd-Ost auf das Anwesen (enger & flacher = weniger „Draufsicht-Slab“)
+// Kamera: rahmt das HAUPTGEBÄUDE (Ursprung) — die Umgebung gibt Kontext,
+// statt dass der ganze Stadt-/Grundstücks-Ausschnitt das Bild dominiert.
 const d = welt.ausdehnung;
-camera.position.set(d * 0.58, d * 0.38, d * 0.76);
+const haupt = DATA.gebaeude?.[0];
+let dist = d * 1.15;
+if (haupt?.footprint?.length) {
+  const xs = haupt.footprint.map((p) => p[0]), zs = haupt.footprint.map((p) => p[1]);
+  const diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+  dist = THREE.MathUtils.clamp(diag * 3.4, 22, d * 1.5);
+}
+const richtung = new THREE.Vector3(0.62, 0.44, 0.82).normalize();
+camera.position.copy(richtung.multiplyScalar(dist));
+const hauptHoehe = (haupt?.etagen ?? 1) * (haupt?.etagen_hoehe ?? 2.7);
+const zielY = THREE.MathUtils.clamp(hauptHoehe * 0.35, 1.5, 6);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -88,7 +99,7 @@ controls.dampingFactor = 0.06;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.minDistance = 4;
 controls.maxDistance = d * 6;
-controls.target.set(0, 1, 0);
+controls.target.set(0, zielY, 0);
 
 // ---------------------------------------------------------------- UI
 function ui(el) {

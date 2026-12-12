@@ -361,6 +361,21 @@ function baueGebaeude(geometrie) {
   wand.castShadow = true; wand.receiveShadow = true;
   group.add(wand);
 
+  // Kontakt-Schatten: dunkle Grundriss-Fläche knapp über dem Boden — erdet das
+  // Modell auf dem Satellitenfoto statt „schwebend“ darauf zu wirken.
+  const [bcx, bcz] = zentrum(geometrie.footprint);
+  const schattenGeo = new THREE.ShapeGeometry(new THREE.Shape(geometrie.footprint.map(([x, z]) => new THREE.Vector2(x, -z))));
+  schattenGeo.rotateX(-Math.PI / 2);
+  schattenGeo.translate(-bcx, 0, -bcz);
+  const schatten = new THREE.Mesh(schattenGeo, new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2,
+  }));
+  schatten.scale.set(1.16, 1, 1.16);
+  schatten.position.set(bcx, 0.045, bcz);
+  schatten.renderOrder = 1;
+  group.add(schatten);
+
   // Etagen-Gesimsbänder: machen die Stockwerke im Modell ablesbar
   const gesimsMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(geometrie.wand_farbe).multiplyScalar(0.88), roughness: 0.9,
@@ -494,17 +509,17 @@ export function buildScene(spec, luftbild = null) {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     // Weiche Kanten: radiale Alpha-Maske lässt das Satellitenbild zum Rand hin
-    // ins Gras übergehen statt als hartes Quadrat zu enden.
+    // ins Gras übergehen statt als hartes Quadrat zu enden. Früh ausblendend
+    // (Innenradius klein), damit das Foto als Kontext-Scheibe wirkt und nicht
+    // mit den Modellen konkurriert.
     const fadeTex = canvasTex(256, 256, (fc, w, h) => {
-      // Außenradius = halbe Bildbreite: die Kantenmitten sind komplett transparent,
-      // das Satellitenbild geht weich in eine runde Scheibe über.
-      const g = fc.createRadialGradient(w / 2, h / 2, w * 0.30, w / 2, h / 2, w * 0.5);
+      const g = fc.createRadialGradient(w / 2, h / 2, w * 0.20, w / 2, h / 2, w * 0.48);
       g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#000000');
       fc.fillStyle = g; fc.fillRect(0, 0, w, h);
     }, { srgb: false });
     const luft = new THREE.Mesh(
       new THREE.PlaneGeometry(luftbild.laenge_m, luftbild.laenge_m),
-      new THREE.MeshStandardMaterial({ map: tex, alphaMap: fadeTex, transparent: true, depthWrite: true, roughness: 1 }),
+      new THREE.MeshStandardMaterial({ map: tex, alphaMap: fadeTex, transparent: true, depthWrite: true, roughness: 1, color: 0xededed }),
     );
     luft.rotation.x = -Math.PI / 2;
     const [ox, oz] = luftbild.offset || [0, 0];

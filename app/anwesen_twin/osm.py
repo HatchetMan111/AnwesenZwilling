@@ -12,6 +12,13 @@ from typing import Any
 import httpx
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+# Fallback-Spiegel: die öffentliche Hauptinstanz ist regelmäßig überlastet (502).
+# Reihenfolge nach Zuverlässigkeit — osm.ch antwortet erfahrungsgemäß am stabilsten.
+OVERPASS_ENDPUNKTE = (
+    OVERPASS_URL,
+    "https://overpass.osm.ch/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+)
 
 # Meter pro Grad (equirectangulär reicht bei ≤200 m Abstand völlig)
 M_PRO_GRAD_LAT = 110_540.0
@@ -40,14 +47,26 @@ async def hole_umgebung(lat: float, lon: float, radius_m: int = 80) -> dict[str,
   way["landuse"~"^(grass|meadow|village_green|forest|orchard)$"](around:{radius_m},{lat},{lon});
 );
 out geom;"""
-    async with httpx.AsyncClient(timeout=40) as client:
-        resp = await client.post(
-            OVERPASS_URL,
-            data={"data": query},
-            headers={"User-Agent": "AnwesenTwin/0.1 (self-hosted)"},
-        )
-        resp.raise_for_status()
-        elemente = resp.json().get("elements", [])
+    elemente = None
+    letzter_fehler: Exception | None = None
+    for url in OVERPASS_ENDPUNKTE:
+        try:
+            async with httpx.AsyncClient(timeout=40) as client:
+                resp = await client.post(
+                    url,
+                    data={"data": query},
+                    headers={"User-Agent": "AnwesenTwin/0.1 (self-hosted)"},
+                )
+                resp.raise_for_status()
+                daten = resp.json()
+                if not isinstance(daten, dict) or "elements" not in daten:
+                    raise ValueError(f"Unerwartete Antwort von {url}")
+                elemente = daten.get("elements", [])
+            break
+        except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError, ValueError) as e:
+            letzter_fehler = e  # nächste Instanz versuchen
+    if elemente is None:
+        raise RuntimeError(f"Overpass nicht erreichbar: {letzter_fehler}") from letzter_fehler
 
     ergebnis: dict[str, Any] = {"gebaeude": [], "baeume": [], "wege": [], "gruen": []}
     for el in elemente:
