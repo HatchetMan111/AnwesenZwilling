@@ -16,6 +16,7 @@ Geführter Assistent im Dashboard — kein technisches Vorwissen nötig:
 
 | Startseite | Standort | Analyse | Anpassen | Ergebnis (Nacht) |
 |---|---|---|---|---|
+| ![Einfamilienhaus-Beispiel](docs/beispiel-einfamilienhaus.png) |
 | ![Startseite](docs/screenshot-startseite.png) | ![Standort](docs/screenshot-schritt1-standort.png) | ![Analyse](docs/screenshot-schritt3-analyse.png) | ![Anpassen](docs/screenshot-schritt4-anpassen.png) | ![Nacht](docs/screenshot-schritt5-nacht.png) |
 
 ## Installation (Einzeiler auf dem Proxmox-Host)
