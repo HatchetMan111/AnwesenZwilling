@@ -49,13 +49,15 @@ const texPflaster = canvasTex(256, 256, (c, w, h) => {
   }
 }, { repeat: [3, 3] });
 
+// Hell-neutrale Ziegeltextur: Die eigentliche Dachfarbe kommt aus dem Materialtint
+// (dunkle Textur × dunkle Farbe = matschiges Grau — so bleibt der Farbton erhalten).
 const texDach = canvasTex(256, 256, (c, w, h) => {
-  c.fillStyle = '#8a4a3a'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#b9b4ac'; c.fillRect(0, 0, w, h);
   const rh = 16, rw = 26;
   for (let y = 0; y < h; y += rh) {
     for (let x = (y / rh) % 2 ? -rw / 2 : 0; x < w + rw; x += rw) {
-      const t = 0.75 + Math.random() * 0.45;
-      c.fillStyle = `rgb(${138 * t},${74 * t},${58 * t})`;
+      const t = 0.82 + Math.random() * 0.36;
+      c.fillStyle = `rgb(${205 * t},${198 * t},${188 * t})`;
       c.beginPath(); c.arc(x + rw / 2, y + rh, rw / 2, Math.PI, 0); c.fill();
     }
   }
@@ -184,7 +186,13 @@ function baueDach(geometrie, wandHoehe, dachMat, giebelMat, rand) {
   const firstHoehe = (quer / 2) * Math.tan(THREE.MathUtils.degToRad(neigung));
 
   if (dachform === 'flach') {
-    const platte = new THREE.Mesh(new THREE.BoxGeometry(bx, 0.25, bz), dachMat);
+    // Textur ans Dachmaß anpassen (sonst: 3×3-Wiederholung auf 40 m = riesige Ziegel)
+    const flachTex = texDach.clone();
+    flachTex.needsUpdate = true;
+    flachTex.repeat.set(Math.max(1, bx / 5), Math.max(1, bz / 5));
+    const flachMat = dachMat.clone();
+    flachMat.map = flachTex;
+    const platte = new THREE.Mesh(new THREE.BoxGeometry(bx, 0.25, bz), flachMat);
     platte.position.set(cx, wandHoehe + 0.125, cz);
     group.add(platte);
     // Attika-Ring
@@ -485,9 +493,18 @@ export function buildScene(spec, luftbild = null) {
     const tex = new THREE.TextureLoader().load(luftbild.dataUrl);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
+    // Weiche Kanten: radiale Alpha-Maske lässt das Satellitenbild zum Rand hin
+    // ins Gras übergehen statt als hartes Quadrat zu enden.
+    const fadeTex = canvasTex(256, 256, (fc, w, h) => {
+      // Außenradius = halbe Bildbreite: die Kantenmitten sind komplett transparent,
+      // das Satellitenbild geht weich in eine runde Scheibe über.
+      const g = fc.createRadialGradient(w / 2, h / 2, w * 0.30, w / 2, h / 2, w * 0.5);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#000000');
+      fc.fillStyle = g; fc.fillRect(0, 0, w, h);
+    }, { srgb: false });
     const luft = new THREE.Mesh(
       new THREE.PlaneGeometry(luftbild.laenge_m, luftbild.laenge_m),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }),
+      new THREE.MeshStandardMaterial({ map: tex, alphaMap: fadeTex, transparent: true, depthWrite: true, roughness: 1 }),
     );
     luft.rotation.x = -Math.PI / 2;
     const [ox, oz] = luftbild.offset || [0, 0];

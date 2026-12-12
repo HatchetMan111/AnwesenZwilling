@@ -538,7 +538,7 @@ export default function ProjektDetail() {
                 </div>
                 <iframe key={`vorschau-${previewKey}`}
                   src={`/api/projekte/${pid}/preview?light=${licht}`}
-                  className="w-full h-[42vh] rounded-xl border-0 bg-lv-bg" title="3D-Vorschau beim Anpassen" />
+                  className="w-full h-[55vh] rounded-xl border-0 bg-lv-bg" title="3D-Vorschau beim Anpassen" />
               </div>
 
               <div className="space-y-4">

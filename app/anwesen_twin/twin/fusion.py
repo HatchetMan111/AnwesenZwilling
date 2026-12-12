@@ -12,6 +12,16 @@ from typing import Any
 
 from .schema import Baum, Dach, Gebaeude, SceneSpec, SpecFragment, Weg
 
+# Realistische Paletten für OSM-Nebengebäude (deterministisch pro Grundriss —
+# gleiche Szene sieht bei jedem Laden gleich aus, aber Stadtblöcke nicht mehr eintönig grau)
+_DACH_PALETTE = ["#7a4a38", "#5c5548", "#8a5a44", "#4a4f57", "#6e3b2e", "#7d6a55"]
+_WAND_PALETTE = ["#d9cbb2", "#c9bda6", "#b8a88f", "#cfc4ae", "#a89f91"]
+
+
+def _palette(footprint: list[tuple[float, float]], palette: list[str]) -> str:
+    h = int(abs(sum(x * 31 + z * 17 for x, z in footprint)) * 10) % len(palette)
+    return palette[h]
+
 
 def fusioniere(
     osm_roh: dict[str, Any] | None,
@@ -55,8 +65,8 @@ def fusioniere(
                         footprint=footprint,
                         etagen=1,
                         dach=Dach(form="flach" if klein else "sattel", neigung=10 if klein else 30),
-                        wand_farbe="#c9c2b4",
-                        dach_farbe="#5c5548",
+                        wand_farbe=_palette(footprint, _WAND_PALETTE),
+                        dach_farbe=_palette(footprint, _DACH_PALETTE),
                         fenster_anteil=0.0 if klein else 0.1,
                         quelle="osm",
                     )

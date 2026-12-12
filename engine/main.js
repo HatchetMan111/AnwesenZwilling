@@ -78,9 +78,9 @@ scene.add(welt.group);
 
 const env = createEnvironment(renderer, scene, { preset: PARAMS.get('light') || 'morning', scale: Math.max(40, welt.ausdehnung) });
 
-// Kamera: schräg von Süd-Ost auf das Anwesen
+// Kamera: schräg von Süd-Ost auf das Anwesen (enger & flacher = weniger „Draufsicht-Slab“)
 const d = welt.ausdehnung;
-camera.position.set(d * 0.9, d * 0.65, d * 1.1);
+camera.position.set(d * 0.58, d * 0.38, d * 0.76);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
