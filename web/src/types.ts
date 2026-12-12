@@ -112,6 +112,7 @@ export interface ProjektKurz {
   privacy_lokal: number;
   bild_anzahl: number;
   hat_spec: number;
+  hat_analyse: number;
   hat_luftbild: number;
   updated_at: string;
 }

@@ -1,6 +1,12 @@
 import { TreeDeciduous, TreePine, Plus, Trash2, Route } from 'lucide-react';
 import type { Baum, Hecke, Weg } from '../types';
 
+/** Zahl parsen mit Dezimalkomma-Toleranz; ungültig = bisherigen Wert behalten (kein Sprung auf 0). */
+function parseZahl(s: string, fallback: number): number {
+  const v = parseFloat(s.trim().replace(',', '.'));
+  return Number.isFinite(v) ? v : fallback;
+}
+
 /** Positionsfeld in Nutznersprache: „Meter nach Osten/Westen, Norden/Süden“ vom Hausmittelpunkt. */
 function PositionsFelder({ pos, onChange }: {
   pos: [number, number];
@@ -8,14 +14,26 @@ function PositionsFelder({ pos, onChange }: {
 }) {
   return (
     <div className="flex items-center gap-1 text-xs">
-      <input type="number" step={1} value={pos[0]} onChange={(e) => onChange([Number(e.target.value) || 0, pos[1]])}
+      <input type="text" inputMode="decimal" step={1} value={pos[0]} onChange={(e) => onChange([parseZahl(e.target.value, pos[0]), pos[1]])}
         className="w-16 !px-2 !py-1" title="Meter nach Osten (+) / Westen (−)" />
       <span className="text-lv-blass">O/W</span>
-      <input type="number" step={1} value={pos[1]} onChange={(e) => onChange([pos[0], Number(e.target.value) || 0])}
+      <input type="text" inputMode="decimal" step={1} value={pos[1]} onChange={(e) => onChange([pos[0], parseZahl(e.target.value, pos[1])])}
         className="w-16 !px-2 !py-1" title="Meter nach Norden (−) / Süden (+)" />
       <span className="text-lv-blass">N/S</span>
     </div>
   );
+}
+
+/** Hecke in Nutzersprache beschreiben: Länge + Hauptrichtung statt roher Koordinaten. */
+function heckeText(h: Hecke): string {
+  const a = h.punkte[0], b = h.punkte[h.punkte.length - 1];
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const laenge = Math.round(Math.hypot(dx, dz));
+  const richtung = Math.abs(dx) >= Math.abs(dz)
+    ? (dx >= 0 ? 'Ost-West' : 'Ost-West')
+    : 'Nord-Süd';
+  const seite = (a[1] + b[1]) / 2 >= 8 ? 'südlich' : (a[1] + b[1]) / 2 <= -8 ? 'nördlich' : '';
+  return `Hecke ${laenge} m (${richtung}${seite ? ', ' + seite : ''})`;
 }
 
 /** Visueller Editor für Bäume, Hecken und Wege. */
@@ -84,9 +102,7 @@ export default function VegetationEditor({ vegetation, hecken, wege, onChange }:
         <div className="mt-2 space-y-2">
           {hecken.map((h, i) => (
             <div key={i} className="bg-lv-bg/50 border border-lv-kante rounded-xl p-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <span className="text-xs text-lv-blass">
-                von ({h.punkte[0][0]}, {h.punkte[0][1]}) nach ({h.punkte[h.punkte.length - 1][0]}, {h.punkte[h.punkte.length - 1][1]})
-              </span>
+              <span className="text-xs text-lv-blass">{heckeText(h)}</span>
               <label className="flex items-center gap-2 text-xs text-lv-blass">
                 Höhe
                 <input type="range" min={0.4} max={3} step={0.1} value={h.hoehe}

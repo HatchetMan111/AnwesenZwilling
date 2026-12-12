@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { House, LogOut, Settings } from 'lucide-react';
 import { api } from '../api';
 
 /** Gemeinsamer Rahmen: Kopfzeile mit Logo + Navigation, Inhalt darunter. */
 export default function AppShell({ children }: { children: ReactNode }) {
-  const nav = useNavigate();
-
   async function abmelden() {
     try { await api('/logout', { method: 'POST' }); } catch { /* egal — Cookie fällt back */ }
     location.href = '/login';

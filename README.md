@@ -92,6 +92,8 @@ PV-Module, Bäume, Hecken, Wege — alles aus Canvas-Texturen, nichts nachzulade
   (schnell, stark — Bildinhalte gehen in die Cloud). Ein Privacy-Schalter
   („Nur lokal") sperrt Cloud-Provider projektweit hart.
 - Export-HTML enthält Engine + Szenen — **keine Koordinaten, keine Bilder**.
+- Login ist gegen Durchprobieren gesperrt (5 Fehlversuche → 5 Min Pause); das SPA-Routing
+  kann keine Dateien außerhalb von `web/dist` ausliefern.
 
 ## Architektur (in einem Satz je Modul)
 

@@ -6,13 +6,18 @@
   body {
     @apply bg-lv-bg text-lv-text;
   }
-  input,
+  input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=radio]),
   select,
   textarea {
     @apply bg-lv-karte border border-lv-kante rounded-lg px-3 py-2 text-sm outline-none focus:border-lv-limette;
   }
   ::placeholder {
     @apply text-lv-blass/50;
+  }
+  /* Sichtbarer Tastatur-Fokus überall (wichtig für die Karten-Links & Buttons) */
+  :focus-visible {
+    outline: 2px solid theme(colors.lv.limette);
+    outline-offset: 2px;
   }
 }
 

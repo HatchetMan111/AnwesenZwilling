@@ -85,3 +85,33 @@ def test_gps_nan_wird_abgelehnt(client):
     r = client.put("/api/projekte/1", json={"lat": "NaN"})
     # NaN als String → pydantic lehnt ab; direkt als float kommt json nicht durch
     assert r.status_code in (400, 422)
+
+
+def test_login_rate_limit(client):
+    """Nach 5 Fehlversuchen sperrt der Login (429) — LAN-Tool mit einem Passwort."""
+    from fastapi.testclient import TestClient
+    from anwesen_twin import api
+    from anwesen_twin.main import app
+
+    roh = TestClient(app)
+    try:
+        for _ in range(5):
+            assert roh.post("/api/login", json={"password": "falsch"}).status_code == 401
+        assert roh.post("/api/login", json={"password": "falsch"}).status_code == 429
+    finally:
+        api._login_fehler.clear()  # globalen Zustand nicht in Folgetests lecken
+
+
+def test_ollama_url_bekommt_schema(client):
+    d = client.put("/api/settings", json={"ollama_url": "192.168.1.50:11434"}).json()
+    assert d["ollama_url"] == "http://192.168.1.50:11434"
+
+
+def test_google_key_nur_maskiert(client):
+    client.put("/api/settings/luftbild", json={"quelle": "google", "google_maps_key": "AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ12"})
+    d = client.get("/api/settings").json()
+    assert d["luftbild_quelle"] == "google"
+    assert d["google_aktiv"] is True
+    assert "AIzaSyAB" in d["google_maps_key_maskiert"]
+    assert d["google_maps_key_maskiert"].endswith("YZ12")
+    assert "KLMNOPQRSTUVWXYZ" not in d["google_maps_key_maskiert"]

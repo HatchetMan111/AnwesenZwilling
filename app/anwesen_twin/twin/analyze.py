@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import io
 
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import ValidationError
 
 from ..llm.base import provider_fuer
@@ -58,9 +58,9 @@ Regeln:
 
 
 def _bild_zu_b64(pfad, max_kante: int = MAX_KANTE) -> str:
-    """Bild laden, auf max_kante verkleinern, als JPEG-Base64 zurückgeben."""
-    img = Image.open(pfad)
-    img = img.convert("RGB")
+    """Bild laden, EXIF-Ausrichtung anwenden, auf max_kante verkleinern, als JPEG-Base64."""
+    with Image.open(pfad) as roh:
+        img = ImageOps.exif_transpose(roh).convert("RGB")
     img.thumbnail((max_kante, max_kante), Image.LANCZOS)
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=80)
@@ -77,7 +77,7 @@ async def analysiere_bilder(bild_pfade: list[str], provider_name: str, model: st
     for versuch in range(2):
         prompt = PROMPT
         if versuch == 1 and letzter_fehler:
-            prompt += f"\n\nWICHTIG: Dein vorheriger Versuch war kein gültiges JSON ({letzter_fehler}). Antworte NUR mit dem JSON-Objekt."
+            prompt += f"\n\nWICHTIG: Dein vorheriger Versuch war kein gültiges JSON ({str(letzter_fehler)[:400]}). Antworte NUR mit dem JSON-Objekt."
         raw = await provider.analysieren(prompt, bilder_b64, model)
         try:
             return SpecFragment.model_validate(raw)

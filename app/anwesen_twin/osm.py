@@ -6,7 +6,6 @@ gespeichert wird ausschließlich der lokale JSON-Schnappschuss (osm_roh).
 """
 from __future__ import annotations
 
-import asyncio
 import math
 from typing import Any
 

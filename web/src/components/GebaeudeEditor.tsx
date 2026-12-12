@@ -16,19 +16,28 @@ function DachIcon({ form }: { form: Dachform }) {
   }
 }
 
+/** Color-Inputs verlangen #rrggbb — KI-/Alt-Daten ggf. auf #rgb expandieren bzw. sanitisieren. */
+function zuColorInput(wert: string): string {
+  const s = (wert || '').trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) return '#' + [...s.slice(1)].map((c) => c + c).join('');
+  return '#e8e2d6';
+}
+
 function Farbzeile({ wert, presets, onChange, label }: {
   wert: string; presets: string[]; onChange: (c: string) => void; label: string;
 }) {
+  const farbe = zuColorInput(wert);
   return (
     <div>
       <span className="text-xs text-lv-blass">{label}</span>
       <div className="flex items-center gap-1.5 mt-1">
         {presets.map((c) => (
           <button key={c} onClick={() => onChange(c)} title={c}
-            className={`w-6 h-6 rounded-md border-2 ${wert.toLowerCase() === c.toLowerCase() ? 'border-lv-limette' : 'border-lv-kante'}`}
+            className={`w-6 h-6 rounded-md border-2 ${farbe === c.toLowerCase() ? 'border-lv-limette' : 'border-lv-kante'}`}
             style={{ background: c }} />
         ))}
-        <input type="color" value={wert} onChange={(e) => onChange(e.target.value)}
+        <input type="color" value={farbe} onChange={(e) => onChange(e.target.value)}
           className="w-6 h-6 rounded-md border border-lv-kante bg-transparent cursor-pointer p-0" title="Eigene Farbe wählen" />
       </div>
     </div>

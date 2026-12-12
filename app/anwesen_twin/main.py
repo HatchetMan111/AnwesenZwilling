@@ -47,8 +47,10 @@ if WEB_DIST.exists():
         if pfad == "api" or pfad.startswith("api/"):
             # Unbekannte API-Route: sauberes 404-JSON statt der SPA-Shell
             return JSONResponse({"detail": "Nicht gefunden"}, status_code=404)
-        kandidat = WEB_DIST / pfad
-        if pfad and kandidat.is_file():
+        kandidat = (WEB_DIST / pfad).resolve() if pfad else WEB_DIST
+        # Keine Ausbrüche aus web/dist heraus (../-Sequenzen, Symlinks) —
+        # sonst wäre die SPA-Route ein unauthentifizierter Datei-Server.
+        if pfad and kandidat.is_file() and WEB_DIST.resolve() in kandidat.parents:
             return FileResponse(kandidat)
         return FileResponse(WEB_DIST / "index.html")
 else:

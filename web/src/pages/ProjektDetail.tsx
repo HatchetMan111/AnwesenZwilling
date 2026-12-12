@@ -46,6 +46,7 @@ export default function ProjektDetail() {
   // Schritt 2 — Bilder
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [dragAktiv, setDragAktiv] = useState(false);
 
   // Schritt 3 — Analyse
   const [provider, setProvider] = useState<'ollama' | 'openrouter'>('ollama');
@@ -56,7 +57,6 @@ export default function ProjektDetail() {
   const [spec, setSpec] = useState<SceneSpec | null>(null);
   const [geaendert, setGeaendert] = useState(false);
   const [specBusy, setSpecBusy] = useState(false);
-  const [experten, setExperten] = useState(false);
   const [expText, setExpText] = useState('');
 
   // Schritt 5 — Ergebnis
@@ -92,26 +92,28 @@ export default function ProjektDetail() {
     { nr: 2, titel: 'Bilder', icon: ImagePlus, fertig: !!p?.bilder.length },
     { nr: 3, titel: 'Analyse', icon: Sparkles, fertig: !!p?.bilder.some((b) => b.analyse) },
     { nr: 4, titel: 'Anpassen', icon: SlidersHorizontal, fertig: !!p?.spec },
-    { nr: 5, titel: 'Ergebnis', icon: Eye, fertig: false },
+    { nr: 5, titel: 'Ergebnis', icon: Eye, fertig: !!p?.spec },
   ];
 
   // ---- Schritt 1: Standort --------------------------------------------------
-  const latZahl = parseFloat(lat);
-  const lonZahl = parseFloat(lon);
+  // Deutsche Dezimalkommas abfangen: parseFloat("49,123") würde sonst still 49 speichern!
+  const parseKoord = (s: string) => parseFloat(s.trim().replace(',', '.'));
+  const latZahl = parseKoord(lat);
+  const lonZahl = parseKoord(lon);
   const gpsOk = lat !== '' && lon !== '' && Number.isFinite(latZahl) && Number.isFinite(lonZahl)
     && latZahl >= -90 && latZahl <= 90 && lonZahl >= -180 && lonZahl <= 180;
 
   async function speicherGps(undWeiter = false) {
     if (!gpsOk) return;
+    // Erst fragen, dann schreiben — sonst ist der Standort schon gespeichert, wenn der Nutzer abbricht
+    if (osmAn && p?.spec && !zustimmen('Die OSM-Gebäudeumrisse ersetzen die aktuelle Szene (manuelle Anpassungen gehen verloren). Weiter?')) {
+      return;
+    }
     setGeoBusy(true);
     try {
       await api(`/projekte/${pid}`, { method: 'PUT', body: JSON.stringify({ lat: latZahl, lon: lonZahl }) });
       let teile = ['Standort'];
       if (osmAn) {
-        if (p?.spec && !zustimmen('Die OSM-Gebäudeumrisse ersetzen die aktuelle Szene (manuelle Anpassungen gehen verloren). Weiter?')) {
-          setGeoBusy(false);
-          return;
-        }
         await api(`/projekte/${pid}/osm-sync`, { method: 'POST' });
         teile.push('Gebäudeumrisse');
       }
@@ -141,6 +143,7 @@ export default function ProjektDetail() {
       const r = await fetch(
         `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=de&q=${encodeURIComponent(adresse.trim())}`,
       );
+      if (!r.ok) { toastSetzen('Adressdienst antwortet nicht — trag die Koordinaten bitte direkt ein', false); return; }
       const daten = await r.json();
       if (!daten?.length) { toastSetzen('Adresse nicht gefunden — trag die Koordinaten bitte direkt ein', false); return; }
       setLat(Number(daten[0].lat).toFixed(6));
@@ -167,6 +170,8 @@ export default function ProjektDetail() {
       toastSetzen(e.message, false);
     } finally {
       setUploadBusy(false);
+      // Input leeren: sonst feuert dieselbe Datei beim erneuten Auswählen kein onChange
+      if (fileInput.current) fileInput.current.value = '';
     }
   }
 
@@ -202,8 +207,8 @@ export default function ProjektDetail() {
     setGeaendert(true);
   }
 
-  async function speichereSpec() {
-    if (!spec) return;
+  async function speichereSpec(): Promise<boolean> {
+    if (!spec) return false;
     setSpecBusy(true);
     try {
       await api(`/projekte/${pid}/spec`, { method: 'PUT', body: JSON.stringify({ spec }) });
@@ -211,8 +216,10 @@ export default function ProjektDetail() {
       setGeaendert(false);
       setPreviewKey((k) => k + 1);
       await laden();
+      return true;
     } catch (e: any) {
       toastSetzen(e.message, false);
+      return false;
     } finally {
       setSpecBusy(false);
     }
@@ -288,8 +295,10 @@ export default function ProjektDetail() {
           </span>
         )}
         <button onClick={async () => {
+          // Lokal aktualisieren statt neu laden — sonst gehen ungespeicherte Editor-Änderungen verloren
           await api(`/projekte/${pid}`, { method: 'PUT', body: JSON.stringify({ privacy_lokal: !privacy }) });
-          await laden();
+          setP({ ...p, privacy_lokal: !privacy ? 1 : 0 });
+          toastSetzen(privacy ? 'Cloud wieder erlaubt' : 'Nur lokale KI aktiv');
         }}
           className={`btn !px-2.5 !py-1.5 text-xs ${privacy ? 'bg-lv-limette/15 text-lv-limette border border-lv-limette/40' : 'border border-lv-kante text-lv-blass'}`}
           title="Wenn aktiv: Bilder werden nur an lokale KI (Ollama) geschickt, nie in die Cloud">
@@ -330,8 +339,8 @@ export default function ProjektDetail() {
           <div>
             <span className="text-xs text-lv-blass">GPS-Koordinaten</span>
             <div className="flex gap-2 mt-1">
-              <input className="flex-1" placeholder="Breite (z. B. 49.12345)" value={lat} onChange={(e) => setLat(e.target.value)} />
-              <input className="flex-1" placeholder="Länge (z. B. 8.67890)" value={lon} onChange={(e) => setLon(e.target.value)} />
+              <input className="flex-1" placeholder="Breite (z. B. 49,12345)" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} />
+              <input className="flex-1" placeholder="Länge (z. B. 8,67890)" inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} />
             </div>
             {lat !== '' && lon !== '' && !gpsOk && (
               <p className="text-xs text-red-400 mt-1">Das sieht nicht wie gültige Koordinaten aus — bitte prüfen.</p>
@@ -380,10 +389,17 @@ export default function ProjektDetail() {
               <li className="flex gap-2"><ImagePlus size={14} className="text-lv-limette shrink-0 mt-0.5" /> Eine Fassade von der Straße — zeigt Fenster, Tür, Farben</li>
               <li className="flex gap-2"><Sparkles size={14} className="text-lv-limette shrink-0 mt-0.5" /> Sichtbare Extras mitschieken: PV-Anlage, Garage, Bäume</li>
             </ul>
-            <div className="border-2 border-dashed border-lv-kante rounded-xl p-8 text-center text-sm text-lv-blass cursor-pointer hover:border-lv-limette/50 transition"
+            <div className={`border-2 border-dashed rounded-xl p-8 text-center text-sm cursor-pointer transition outline-none ${
+                dragAktiv ? 'border-lv-limette bg-lv-limette/10 text-lv-text' : 'border-lv-kante text-lv-blass hover:border-lv-limette/50'
+              }`}
+              role="button" tabIndex={0}
+              aria-label="Bilder hochladen — hierher ziehen oder klicken"
               onClick={() => fileInput.current?.click()}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.current?.click(); } }}
+              onDragEnter={(e) => { e.preventDefault(); setDragAktiv(true); }}
+              onDragLeave={() => setDragAktiv(false)}
               onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }}>
+              onDrop={(e) => { e.preventDefault(); setDragAktiv(false); upload(e.dataTransfer.files); }}>
               {uploadBusy
                 ? <Loader2 className="mx-auto animate-spin" size={22} />
                 : <>Hierher ziehen oder klicken — JPG / PNG / WebP</>}
@@ -407,7 +423,8 @@ export default function ProjektDetail() {
               </div>
             )}
           </div>
-          <div className="flex justify-end">
+          <div className="flex justify-between">
+            <button className="btn-sekundaer" onClick={() => setSchritt(1)}>← Zurück zum Standort</button>
             <button className="btn-primaer" onClick={() => setSchritt(3)} disabled={!p.bilder.length}
               title={p.bilder.length ? undefined : 'Zuerst mindestens ein Bild hochladen'}>
               Weiter zur Analyse
@@ -474,7 +491,8 @@ export default function ProjektDetail() {
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex justify-between">
+            <button className="btn-sekundaer" onClick={() => setSchritt(2)}>← Zurück zu den Bildern</button>
             <button className="btn-primaer" onClick={() => setSchritt(4)}>
               Weiter zum Anpassen
             </button>
@@ -503,9 +521,24 @@ export default function ProjektDetail() {
                   title="Verwirft manuelle Anpassungen und baut die Szene neu aus OSM + Analyse">
                   <RefreshCw size={15} /> Analyse-Ergebnis wiederherstellen
                 </button>
-                <button className="btn-primaer" onClick={speichereSpec} disabled={!geaendert || specBusy}>
+                <button className="btn-primaer" onClick={() => { void speichereSpec(); }} disabled={!geaendert || specBusy}>
                   {specBusy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Änderungen speichern
                 </button>
+              </div>
+
+              {/* Live-Vorschau des gespeicherten Stands — aktualisiert sich bei jedem Speichern */}
+              <div className="karte !p-3">
+                <div className="flex items-center justify-between px-1 pb-2">
+                  <span className="text-xs text-lv-blass flex items-center gap-1.5">
+                    <Eye size={13} /> Vorschau {geaendert ? '(zeigt den zuletzt gespeicherten Stand)' : '(aktuell)'}
+                  </span>
+                  <button className="text-xs text-lv-blass underline" onClick={() => setPreviewKey((k) => k + 1)}>
+                    Neu laden
+                  </button>
+                </div>
+                <iframe key={`vorschau-${previewKey}`}
+                  src={`/api/projekte/${pid}/preview?light=${licht}`}
+                  className="w-full h-[42vh] rounded-xl border-0 bg-lv-bg" title="3D-Vorschau beim Anpassen" />
               </div>
 
               <div className="space-y-4">
@@ -523,6 +556,17 @@ export default function ProjektDetail() {
                 <VegetationEditor
                   vegetation={spec.vegetation} hecken={spec.hecken} wege={spec.wege}
                   onChange={(patch) => aendereSpec(patch as Partial<SceneSpec>)} />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 justify-between">
+                <button className="btn-sekundaer" onClick={() => setSchritt(3)}>← Zurück zur Analyse</button>
+                <button className="btn-primaer" disabled={specBusy}
+                  onClick={async () => {
+                    if (geaendert && !(await speichereSpec())) return;
+                    setSchritt(5);
+                  }}>
+                  {geaendert ? <><Save size={15} /> Speichern &amp; zum Ergebnis</> : <>Zum Ergebnis →</>}
+                </button>
               </div>
 
               <details className="text-sm text-lv-blass">

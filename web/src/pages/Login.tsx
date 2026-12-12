@@ -19,10 +19,14 @@ export default function Login() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: passwort }),
       });
-      if (!r.ok) throw new Error('Falsches Passwort');
+      if (!r.ok) {
+        // Server-Detail zeigen (z. B. 429-Sperre) statt pauschal „Falsches Passwort"
+        const daten = await r.json().catch(() => ({}));
+        throw new Error(typeof daten.detail === 'string' ? daten.detail : 'Falsches Passwort');
+      }
       nav('/');
     } catch (err: any) {
-      setFehler(err.message);
+      setFehler(err instanceof TypeError ? 'Server nicht erreichbar — läuft der Dienst?' : err.message);
     } finally {
       setBusy(false);
     }
@@ -43,6 +47,7 @@ export default function Login() {
         <input
           type="password"
           placeholder="Passwort"
+          autoComplete="current-password"
           value={passwort}
           onChange={(e) => setPasswort(e.target.value)}
           autoFocus

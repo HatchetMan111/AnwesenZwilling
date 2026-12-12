@@ -50,8 +50,10 @@ def baue_html(spec: SceneSpec, titel: str = "Mein Anwesen", luftbild: dict | Non
     daten = json.dumps(spec.model_dump(), ensure_ascii=False).replace("</", "<\\/")
     # Luftbild: nur Data-URL + Zahlen — der Data-URL ist Base64 (kein Escape-Risiko)
     luft = json.dumps(luftbild) if luftbild else "null"
-    html_text = TEMPLATE.replace("__TITEL__", html.escape(titel))
+    # Engine ZUERST einsetzen: so kann kein Nutzer-Text (Titel/Spec) versehentlich
+    # einen Platzhalter im Bundle bzw. das Bundle in den Daten auslösen.
+    html_text = TEMPLATE.replace("__ENGINE__", bundle)
+    html_text = html_text.replace("__TITEL__", html.escape(titel))
     html_text = html_text.replace("__SZENENDATEN__", daten)
     html_text = html_text.replace("__LUFTBILD__", luft)
-    html_text = html_text.replace("__ENGINE__", bundle)
     return html_text

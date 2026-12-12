@@ -38,10 +38,9 @@ export default function StepRail({ schritte, aktiv, onSpringen }: {
               }`}>
                 {s.fertig && !istAktiv ? <Check size={14} /> : <Icon size={14} />}
               </span>
-              <span className="hidden sm:inline">
-                {s.nr}. {s.titel}
+              <span className="text-xs sm:text-sm whitespace-nowrap">
+                <span className="hidden sm:inline">{s.nr}. </span>{s.titel}
               </span>
-              <span className="sm:hidden">{s.nr}</span>
             </button>
             {i < schritte.length - 1 && <span className="mx-1 w-4 sm:w-6 border-t border-lv-kante" />}
           </li>

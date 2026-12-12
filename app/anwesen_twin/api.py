@@ -15,7 +15,7 @@ import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from typing import Literal
 
@@ -54,7 +54,10 @@ def _token_ok(token: str | None) -> bool:
     lauft_ab, sig = token.split(".", 1)
     if not hmac.compare_digest(sig, _sign(lauft_ab)):
         return False
-    return int(lauft_ab) > time.time()
+    try:
+        return int(lauft_ab) > time.time()
+    except ValueError:
+        return False
 
 
 def ist_angemeldet(request: Request) -> bool:
@@ -117,11 +120,29 @@ async def whoami(request: Request):
     return {"status": "ok", "angemeldet": ist_angemeldet(request)}
 
 
+# Login-Schutz: nach 5 Fehlversuchen einer IP für 5 Minuten sperren (LAN-Tool, 1 Passwort).
+_login_fehler: dict[str, list[float]] = {}
+LOGIN_MAX_FEHLER = 5
+LOGIN_SPERRE_SEK = 300
+
+
+def _login_gesperrt(ip: str) -> bool:
+    jetzt = time.time()
+    fehler = [t for t in _login_fehler.get(ip, []) if jetzt - t < LOGIN_SPERRE_SEK]
+    _login_fehler[ip] = fehler
+    return len(fehler) >= LOGIN_MAX_FEHLER
+
+
 @router.post("/login")
-async def login(inp: LoginIn, response: Response):
+async def login(inp: LoginIn, request: Request, response: Response):
     s = get_settings()
+    ip = request.client.host if request.client else "?"
+    if _login_gesperrt(ip):
+        raise HTTPException(status_code=429, detail="Zu viele Fehlversuche — bitte 5 Minuten warten")
     if not hmac.compare_digest(inp.password, s.password):
+        _login_fehler.setdefault(ip, []).append(time.time())
         raise _401("Falsches Passwort")
+    _login_fehler.pop(ip, None)
     response.set_cookie(COOKIE, _mache_token(), httponly=True, samesite="lax", max_age=SESSION_STUNDEN * 3600)
     return {"status": "ok"}
 
@@ -172,7 +193,10 @@ async def setze_einstellungen(inp: EinstellungenIn, _: None = Depends(brauche_ad
     for feld in ("ollama_url", "ollama_model", "openrouter_model"):
         wert = getattr(inp, feld)
         if wert is not None:
-            runtime.setze(feld, wert.strip().rstrip("/"))
+            wert = wert.strip().rstrip("/")
+            if feld == "ollama_url" and wert and not wert.startswith(("http://", "https://")):
+                wert = "http://" + wert  # häufigster Tippfehler — einfach ergänzen
+            runtime.setze(feld, wert)
     return _settings_payload()
 
 
@@ -244,6 +268,7 @@ async def liste_projekte(_: None = Depends(brauche_admin)):
             """SELECT p.id, p.name, p.lat, p.lon, p.privacy_lokal, p.updated_at,
                       (SELECT COUNT(*) FROM bilder b WHERE b.projekt_id=p.id) AS bild_anzahl,
                       (p.spec IS NOT NULL) AS hat_spec,
+                      (EXISTS (SELECT 1 FROM bilder b WHERE b.projekt_id=p.id AND b.analyse IS NOT NULL)) AS hat_analyse,
                       (p.luftbild IS NOT NULL) AS hat_luftbild
                FROM projekte p ORDER BY p.updated_at DESC"""
         ).fetchall()
@@ -341,7 +366,10 @@ async def osm_abgleich(projekt_id: int, _: None = Depends(brauche_admin)):
     p = _hole_projekt(projekt_id)
     if p["lat"] is None or p["lon"] is None:
         raise HTTPException(status_code=400, detail="Erst GPS-Koordinaten speichern")
-    roh = await osm.hole_umgebung(p["lat"], p["lon"])
+    try:
+        roh = await osm.hole_umgebung(p["lat"], p["lon"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"OSM-Dienst nicht erreichbar ({e}). Internetverbindung prüfen und erneut versuchen.") from e
     conn = connect()
     try:
         conn.execute(
@@ -381,9 +409,19 @@ async def luftbild_abgleich(projekt_id: int, _: None = Depends(brauche_admin)):
         raise HTTPException(status_code=400, detail="Erst GPS-Koordinaten speichern")
     quelle = runtime.hole("luftbild_quelle")
     gkey = runtime.hole("google_maps_key") if quelle == "google" else ""
-    daten, laenge_m = await _luftbild.hole_luftbild(p["lat"], p["lon"], quelle, gkey)
+    try:
+        daten, laenge_m, mitte = await _luftbild.hole_luftbild(p["lat"], p["lon"], quelle, gkey)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Luftbild-Dienst nicht erreichbar ({e}).") from e
     name = _luftbild.speichere_luftbild(get_settings().media_dir, projekt_id, daten)
-    meta = {"offset": _gps_offset(p), "laenge_m": round(laenge_m, 2), "quelle": quelle}
+    basis = _gps_offset(p)
+    meta = {
+        "offset": [round(basis[0] + mitte[0], 2), round(basis[1] + mitte[1], 2)],
+        "laenge_m": round(laenge_m, 2),
+        "quelle": quelle,
+    }
     if p.get("luftbild"):
         (get_settings().media_dir / p["luftbild"]).unlink(missing_ok=True)
     conn = connect()
@@ -428,7 +466,10 @@ def _hole_fragmente(projekt_id: int) -> list[SpecFragment]:
         if r["analyse"] in gesehen:
             continue
         gesehen.add(r["analyse"])
-        fragmente.append(SpecFragment.model_validate_json(r["analyse"]))
+        try:
+            fragmente.append(SpecFragment.model_validate_json(r["analyse"]))
+        except Exception:
+            continue  # korruptes Alt-Fragment überspringen statt die ganze Fusion zu sprengen
     return fragmente
 
 
@@ -443,7 +484,7 @@ async def refusion(projekt_id: int, inp: RefusionIn, _: None = Depends(brauche_a
 
 @router.post("/projekte/{projekt_id}/bilder")
 async def upload_bilder(projekt_id: int, files: list[UploadFile] = File(...), _: None = Depends(brauche_admin)):
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     _hole_projekt(projekt_id)
     s = get_settings()
@@ -457,7 +498,7 @@ async def upload_bilder(projekt_id: int, files: list[UploadFile] = File(...), _:
         if len(inhalt) > limit:
             raise HTTPException(status_code=413, detail=f"{f.filename} größer als {s.max_upload_mb} MB")
         try:
-            img = Image.open(io.BytesIO(inhalt))
+            img = ImageOps.exif_transpose(Image.open(io.BytesIO(inhalt)))  # Handy-Fotos korrekt drehen
             img = img.convert("RGB")
             img.thumbnail((2560, 2560), Image.LANCZOS)  # wie Signage-App: downscaled fürs Web
         except Exception as e:
@@ -528,7 +569,12 @@ async def analyse(projekt_id: int, inp: AnalyseIn, _: None = Depends(brauche_adm
     if not rows:
         raise HTTPException(status_code=400, detail="Keine Bilder zum Analysieren")
     pfade = [str(get_settings().media_dir / r["dateiname"]) for r in rows]
-    fragment = await analysiere_bilder(pfade, inp.provider, inp.model)
+    try:
+        fragment = await analysiere_bilder(pfade, inp.provider, inp.model)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(status_code=502, detail=f"KI-Antwort unbrauchbar: {e}") from e
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"KI ({inp.provider}) nicht erreichbar: {e}. Läuft der Dienst und sind die Einstellungen korrekt?") from e
     fragment_json = fragment.model_dump_json()
     conn = connect()
     try:

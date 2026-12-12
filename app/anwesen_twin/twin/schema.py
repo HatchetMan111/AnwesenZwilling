@@ -6,11 +6,25 @@ Keine echten GPS-Koordinaten in dieser Struktur — Privacy by design.
 """
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 Vec2 = tuple[float, float]
+
+_HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _hex_sicher(wert: object, fallback: str) -> str:
+    """Nur #rgb/#rrggbb akzeptieren — sonst Default (KI liefert gern mal 'rot').
+    #rgb wird zu #rrggbb expandiert (der Color-Input & THREE mögen beides, CSS-konform halten)."""
+    s = str(wert or "").strip()
+    if not _HEX.match(s):
+        return fallback
+    if len(s) == 4:
+        s = "#" + "".join(c * 2 for c in s[1:])
+    return s.lower()
 
 
 class Dach(BaseModel):
@@ -18,6 +32,14 @@ class Dach(BaseModel):
     neigung: float = Field(30, ge=5, le=60)          # Grad
     first_richtung: float = 0                        # Grad, 0 = First entlang +x (Ost-West)
     ueberstand: float = Field(0.4, ge=0, le=1.5)     # Meter
+
+    @field_validator("first_richtung", mode="before")
+    @classmethod
+    def _erst_auf_180(cls, v: object) -> float:
+        try:
+            return float(v) % 180  # Engine unterscheidet nur Ost-West vs. Nord-Süd
+        except (TypeError, ValueError):
+            return 0.0
 
 
 class Gebaeude(BaseModel):
@@ -40,6 +62,25 @@ class Gebaeude(BaseModel):
         if len(v) >= 3 and abs(v[0][0] - v[-1][0]) < 1e-6 and abs(v[0][1] - v[-1][1]) < 1e-6:
             v = v[:-1]
         return v
+
+    @field_validator("etagen", mode="before")
+    @classmethod
+    def _etagen_mindestens_eins(cls, v: object) -> int:
+        # Die Engine zeigt mindestens 1 Stockwerk — 0 wäre eine stille Lüge in der UI
+        try:
+            return max(1, int(v))
+        except (TypeError, ValueError):
+            return 1
+
+    @field_validator("wand_farbe", mode="before")
+    @classmethod
+    def _wand_farbe_ok(cls, v: object) -> str:
+        return _hex_sicher(v, "#e8e2d6")
+
+    @field_validator("dach_farbe", mode="before")
+    @classmethod
+    def _dach_farbe_ok(cls, v: object) -> str:
+        return _hex_sicher(v, "#704a3a")
 
 
 class Baum(BaseModel):
@@ -65,6 +106,11 @@ class Weg(BaseModel):
 class Grundstueck(BaseModel):
     polygon: Optional[list[Vec2]] = None             # optional — sonst grosser Rasen
     boden_farbe: str = "#7da05a"
+
+    @field_validator("boden_farbe", mode="before")
+    @classmethod
+    def _boden_farbe_ok(cls, v: object) -> str:
+        return _hex_sicher(v, "#7da05a")
 
 
 class SzeneMeta(BaseModel):

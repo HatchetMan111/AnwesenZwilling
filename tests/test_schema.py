@@ -62,3 +62,24 @@ def test_json_kompatibel_zu_engine_format():
     d = json.loads(spec.model_dump_json())
     assert isinstance(d["gebaeude"][0]["footprint"][0], list)
     assert d["gebaeude"][0]["pv"] is True
+
+
+def test_etagen_wird_auf_eins_geklemmt():
+    g = Gebaeude(id="haus", footprint=rechteck(-5, -4, 5, 4), etagen=0)
+    assert g.etagen == 1
+
+
+def test_first_richtung_wird_normalisiert():
+    from anwesen_twin.twin.schema import Dach as _D
+
+    assert _D(first_richtung=270).first_richtung == 90
+    assert _D(first_richtung=-90).first_richtung == 90
+
+
+def test_farben_werden_sanitisiert():
+    g = Gebaeude(
+        id="haus", footprint=rechteck(-5, -4, 5, 4),
+        wand_farbe="weiss-rot", dach_farbe="#abc",
+    )
+    assert g.wand_farbe == "#e8e2d6"      # ungültig → Default
+    assert g.dach_farbe == "#aabbcc"      # #rgb → expandiert

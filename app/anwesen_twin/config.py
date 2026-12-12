@@ -13,6 +13,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _int_env(name: str, default: int) -> int:
+    """Tolerantes Env-Parsing: kaputte Werte fallen auf den Default zurück statt den Start zu killen."""
+    roh = os.environ.get(name, "").strip()
+    if not roh:
+        return default
+    try:
+        return int(roh)
+    except ValueError:
+        print(f"WARNUNG: {name}={roh!r} ist keine Zahl — verwende Default {default}.", flush=True)
+        return default
+
+
 class Settings:
     def __init__(self) -> None:
         self.db_path: Path = Path(os.environ.get("ANWESENTWIN_DB", ROOT / "data" / "anwesentwin.db"))
@@ -29,9 +41,9 @@ class Settings:
         self.openrouter_key: str = os.environ.get("OPENROUTER_API_KEY", "")
         self.openrouter_model: str = os.environ.get("OPENROUTER_MODEL", "google/gemini-2.0-flash-001")
         self.host: str = os.environ.get("ANWESENTWIN_HOST", "127.0.0.1")
-        self.port: int = int(os.environ.get("ANWESENTWIN_PORT", "8768"))
+        self.port: int = _int_env("ANWESENTWIN_PORT", 8768)
         # Upload-Limits (angelehnt an die Signage-App)
-        self.max_upload_mb: int = int(os.environ.get("ANWESENTWIN_MAX_MB", "30"))
+        self.max_upload_mb: int = _int_env("ANWESENTWIN_MAX_MB", 30)
 
     def ensure_dirs(self) -> None:
         self.media_dir.mkdir(parents=True, exist_ok=True)
@@ -44,4 +56,7 @@ def get_settings() -> Settings:
     if not os.environ.get("ANWESENTWIN_SECRET"):
         print("WARNUNG: ANWESENTWIN_SECRET nicht gesetzt — Session-Secret wird pro Boot neu gewürfelt, "
               "Logins überleben keinen Neustart. Der Installer setzt die Env-Datei.", flush=True)
+    if s.password == "admin":
+        print("WARNUNG: ANWESENTWIN_PASSWORD nicht gesetzt — Default-Passwort 'admin' ist aktiv! "
+              "In der Env-Datei ein eigenes Passwort setzen.", flush=True)
     return s

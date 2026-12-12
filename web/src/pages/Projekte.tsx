@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { House, MapPin, ImagePlus, Sparkles, Plus, Play, Trash2, Lock, Loader2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { House, MapPin, ImagePlus, Sparkles, Satellite, Plus, Play, Trash2, Lock, Loader2 } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import { api, toastSetzen } from '../api';
 import { DEMO_SPEC } from '../types';
@@ -11,7 +11,8 @@ function FortschrittChips({ p }: { p: ProjektKurz }) {
   const chips = [
     { icon: MapPin, label: 'Standort', ok: p.lat != null && p.lon != null },
     { icon: ImagePlus, label: `${p.bild_anzahl} Bild${p.bild_anzahl === 1 ? '' : 'er'}`, ok: p.bild_anzahl > 0 },
-    { icon: Sparkles, label: 'Analyse', ok: p.hat_spec === 1 },
+    { icon: Sparkles, label: 'Analyse', ok: p.hat_analyse === 1 },
+    { icon: Satellite, label: 'Luftbild', ok: p.hat_luftbild === 1 },
   ];
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -28,7 +29,7 @@ function FortschrittChips({ p }: { p: ProjektKurz }) {
 }
 
 export default function Projekte() {
-  const [projekte, setProjekte] = useState<ProjektKurz[]>([]);
+  const [projekte, setProjekte] = useState<ProjektKurz[] | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -40,6 +41,7 @@ export default function Projekte() {
       setProjekte(d.projekte);
     } catch (e: any) {
       toastSetzen(e.message, false);
+      setProjekte((prev) => prev ?? []);
     }
   }
   useEffect(() => { laden(); }, []);
@@ -132,16 +134,20 @@ export default function Projekte() {
 
       {/* Projektliste */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {projekte.map((p) => (
-          <div key={p.id}
-            className="karte hover:border-lv-limette/50 transition space-y-2.5 cursor-pointer group relative"
-            onClick={() => nav(`/projekt/${p.id}`)}>
+        {projekte === null && (
+          <p className="text-lv-blass text-sm col-span-full text-center py-10 flex items-center justify-center gap-2">
+            <Loader2 size={16} className="animate-spin" /> Lade Projekte …
+          </p>
+        )}
+        {projekte?.map((p) => (
+          <Link key={p.id} to={`/projekt/${p.id}`}
+            className="karte hover:border-lv-limette/50 transition space-y-2.5 group relative block focus-visible:outline-lv-limette">
             <div className="flex items-start justify-between gap-2">
               <h2 className="font-medium leading-snug">{p.name}</h2>
               <div className="flex items-center gap-1.5 shrink-0">
                 {p.privacy_lokal ? <Lock size={13} className="text-lv-limette" aria-label="Nur lokale KI" /> : null}
-                <button onClick={(e) => loeschen(p, e)} title="Projekt löschen"
-                  className="p-1 rounded text-lv-blass hover:text-red-300 opacity-0 group-hover:opacity-100 transition">
+                <button onClick={(e) => loeschen(p, e)} title="Projekt löschen" aria-label={`Projekt ${p.name} löschen`}
+                  className="p-1 rounded text-lv-blass hover:text-red-300 sm:opacity-0 sm:group-hover:opacity-100 transition">
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -150,9 +156,9 @@ export default function Projekte() {
             <p className="text-[11px] text-lv-blass">
               Zuletzt bearbeitet: {new Date(p.updated_at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}
             </p>
-          </div>
+          </Link>
         ))}
-        {!projekte.length && (
+        {!!projekte?.length === false && projekte !== null && (
           <p className="text-lv-blass text-sm col-span-full text-center py-10">
             Noch keine Projekte — trag oben einen Namen ein oder schau dir die Demo an.
           </p>

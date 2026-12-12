@@ -36,6 +36,7 @@ export default function Einstellungen() {
     try {
       const d = await api('/settings', { method: 'PUT', body: JSON.stringify({ ollama_url: ollamaUrl, ollama_model: ollamaModel }) });
       setEinst(d);
+      setOllamaUrl(d.ollama_url); // zeigt die ggf. ergänzte Scheme an (http://)
       toastSetzen('Ollama-Einstellungen gespeichert');
     } catch (e: any) { toastSetzen(e.message, false); } finally { setBusy(''); }
   }
