@@ -3,7 +3,7 @@
 #  AnwesenTwin — Proxmox VE Installer (Community-Scripts-Stil, unprivileged LXC)
 #
 #  Einzeiler auf dem Proxmox-Host:
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/AnwesenZwilling/main/install/anwesentwin.sh)"
+#    bash -c "$(wget -qLO - https://cdn.jsdelivr.net/gh/HatchetMan111/AnwesenZwilling@main/install/anwesentwin.sh)"
 #
 #  Was passiert:
 #    - erstellt unprivileged LXC (Debian 12, nächste freie ID ab 200) und
@@ -261,7 +261,7 @@ starte_update_neu() {
   fi
   local tmp
   tmp=$(mktemp --suffix=.sh)
-  lade "$tmp" "https://raw.githubusercontent.com/${REPO}/${BRANCH}/install/${APP}.sh"
+  lade "$tmp" "https://cdn.jsdelivr.net/gh/${REPO}@${BRANCH}/install/${APP}.sh"
   if [[ "$LOCAL_FILES" == true ]]; then exec bash "$tmp" --update --local; else exec bash "$tmp" --update; fi
 }
 
@@ -322,7 +322,7 @@ if [[ "$MODE" == "update" ]]; then
   ${PCT} exec "$CT" -- bash -c "
     id ${APP} >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin ${APP}
     mkdir -p /etc/${APP} /var/lib/${APP}
-    cd /opt/${APP} && .venv/bin/pip install -q -r requirements.txt
+    cd /opt/${APP} && { [[ -x .venv/bin/pip ]] || python3 -m venv .venv; } && .venv/bin/pip install -q -r requirements.txt
     cp /opt/${APP}/systemd/${APP}.service /etc/systemd/system/${APP}.service
     chown -R ${APP}:${APP} /var/lib/${APP}
     systemctl daemon-reload && systemctl restart ${APP}"
@@ -350,9 +350,9 @@ if ${PCT} status "$CT_ID" >/dev/null 2>&1; then
   fi
   die "CT $CT_ID existiert bereits (Hostname: ${hn:-unbekannt/gesperrt}, nicht '${CT_HOSTNAME}') — wird nicht angetastet.
        → Der Installer wählt automatisch die nächste freie ID — einfach erneut ausführen:
-           bash -c \"\$(wget -qLO - https://raw.githubusercontent.com/${REPO}/${BRANCH}/install/${APP}.sh)\"
+           bash -c \"\$(wget -qLO - https://cdn.jsdelivr.net/gh/${REPO}@${BRANCH}/install/${APP}.sh)\"
        → Alternativ eine feste ID wählen (Einzeiler mit Argument):
-           bash -c \"\$(wget -qLO - https://raw.githubusercontent.com/${REPO}/${BRANCH}/install/${APP}.sh)\" bash --id <freie-ID>"
+           bash -c \"\$(wget -qLO - https://cdn.jsdelivr.net/gh/${REPO}@${BRANCH}/install/${APP}.sh)\" bash --id <freie-ID>"
 fi
 
 [[ -z "$CT_PASSWORD" ]] && CT_PASSWORD=$(openssl rand -hex 12)
