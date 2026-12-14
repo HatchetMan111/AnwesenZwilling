@@ -117,6 +117,22 @@ hostname_von() { # $1 = CT-ID → Hostname (leer bei Fehler/Lock, mit Unlock-Wie
   echo "$hn"
 }
 
+ct_laeuft() { # $1 = CT-ID
+  [[ "$(${PCT} status "$1" 2>/dev/null || true)" == *"running"* ]]
+}
+
+starte_ct() { # $1 = CT-ID — Update/Backup brauchen einen laufenden CT (pct push/exec)
+  local ct="$1"
+  ct_laeuft "$ct" && return 0
+  msg_info "Container $ct ist gestoppt — starte ihn …"
+  ${PCT} start "$ct"
+  for i in $(seq 1 30); do
+    if [[ -n "$(${PCT} exec "$ct" -- hostname -I 2>/dev/null || true)" ]]; then return 0; fi
+    sleep 2
+  done
+  die "Container $ct startet nicht (nach 60 s keine IP/Antwort) — manuell prüfen: pct status $ct"
+}
+
 find_ct_by_hostname() {
   local id hn
   for id in $(${PCT} list 2>/dev/null | awk 'NR>1 {print $1}' || true); do
@@ -280,6 +296,7 @@ fi
 if [[ "$MODE" == "status" ]]; then
   CT=$(find_ct_by_hostname)
   [[ -z "$CT" ]] && die "Kein '${CT_HOSTNAME}'-Container gefunden."
+  ct_laeuft "$CT" || die "Container $CT ($CT_HOSTNAME) ist gestoppt — starten mit: pct start $CT"
   echo "Container:  $CT ($CT_HOSTNAME)"
   if [[ "$(${PCT} exec "$CT" -- systemctl is-active "${APP}" || true)" == "active" ]]; then
     IP=$(${PCT} exec "$CT" -- hostname -I | awk '{print $1}')
@@ -295,6 +312,7 @@ if [[ "$MODE" == "backup" ]]; then
   CT=$(find_ct_by_hostname)
   [[ -z "$CT" ]] && die "Kein Container gefunden."
   ZIEL="/var/backups/${APP}-$(date +%Y%m%d-%H%M%S).tar.gz"
+  starte_ct "$CT"
   msg_info "Sichere DB + Medien nach $ZIEL"
   ${PCT} exec "$CT" -- tar czf - -C / var/lib/${APP} > "$ZIEL"
   msg_ok "Backup: $ZIEL ($(du -h "$ZIEL" | cut -f1))"
@@ -318,6 +336,7 @@ if [[ "$MODE" == "update" ]]; then
   CT=$(find_ct_by_hostname)
   [[ -z "$CT" ]] && die "Kein Container gefunden — erst normal installieren."
   msg_info "Update Container $CT …"
+  starte_ct "$CT"
   push_app_files "$CT"
   ${PCT} exec "$CT" -- bash -c "
     id ${APP} >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin ${APP}
