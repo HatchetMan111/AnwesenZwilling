@@ -88,7 +88,7 @@ fehler() {
   sleep 0.5   # tee den Rest schreiben lassen
   tail -n 25 "$LOGFILE" || true
   echo    "──────────────────────────────────────────────────────"
-  echo    "Vollständiger Trace:   bash -x $SCRIPT_REF <Optionen>"
+  echo    "Vollständiger Trace:   dieses Script mit bash -x ausführen (bash -x install/anwesentwin.sh)"
   echo    "Dienst-Logs im CT:     pct exec <CT-ID> -- journalctl -u ${APP} -n 50 --no-pager"
   exit "$code"
 }
@@ -234,7 +234,7 @@ verifiziere() { # $1 = CT-ID
     echo "─────────── journalctl -u ${APP} -n 50 ───────────"
     journal_auszug "$ct"
     echo "──────────────────────────────────────────────────"
-    die "Siehe Logs oben — Debug: bash -x $SCRIPT_REF"
+    die "Siehe Logs oben — Debug: Script mit bash -x erneut ausführen"
   fi
   msg_ok "systemd-Dienst läuft (systemctl is-active → active)"
   if ! ${PCT} exec "$ct" -- curl -sf "http://localhost:${APP_PORT}/api/health" >/dev/null; then
@@ -242,7 +242,7 @@ verifiziere() { # $1 = CT-ID
     echo "─────────── journalctl -u ${APP} -n 50 ───────────"
     journal_auszug "$ct"
     echo "──────────────────────────────────────────────────"
-    die "Siehe Logs oben — Debug: bash -x $SCRIPT_REF"
+    die "Siehe Logs oben — Debug: Script mit bash -x erneut ausführen"
   fi
   health=$(${PCT} exec "$ct" -- curl -sf "http://localhost:${APP_PORT}/api/health")
   msg_ok "Web-UI antwortet (HTTP-Check: $health)"
@@ -250,6 +250,31 @@ verifiziere() { # $1 = CT-ID
 
 # $0-Fallback: beim Einzeiler (bash -c "$(...)") ist BASH_SOURCE[0] nicht gesetzt
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+
+# ---- Neuaufruf-Helfer (nur für den späten Kollisionsfall nötig) ----------------
+# Startet dieses Script frisch im Update-Modus. Läuft das Script als Datei,
+# wird sie direkt verwendet; beim Einzeiler (bash -c) wird sie in eine
+# Temp-Datei geladen — ein relativer Pfad würde im Home-Verzeichnis nicht existieren.
+starte_update_neu() {
+  if [[ -f "$SCRIPT_REF" ]]; then
+    if [[ "$LOCAL_FILES" == true ]]; then exec bash "$SCRIPT_REF" --update --local; else exec bash "$SCRIPT_REF" --update; fi
+  fi
+  local tmp
+  tmp=$(mktemp --suffix=.sh)
+  lade "$tmp" "https://raw.githubusercontent.com/${REPO}/${BRANCH}/install/${APP}.sh"
+  if [[ "$LOCAL_FILES" == true ]]; then exec bash "$tmp" --update --local; else exec bash "$tmp" --update; fi
+}
+
+# ---- Bestands-Container erkennen (vor jeder Modus-Verzweigung) ----------------
+# Ein erneuter Einzeiler soll direkt im Update-Modus landen — OHNE Neuaufruf
+# des Scripts (der wäre beim Einzeiler mangels Dateipfad fehleranfällig).
+if [[ "$MODE" == "install" ]]; then
+  EXISTING=$(find_ct_by_hostname)
+  if [[ -n "$EXISTING" ]]; then
+    msg_info "Container existiert bereits (ID $EXISTING) — wechsle in den Update-Modus."
+    MODE="update"
+  fi
+fi
 
 # ---- Status -------------------------------------------------------------------
 if [[ "$MODE" == "status" ]]; then
@@ -309,15 +334,8 @@ if [[ "$MODE" == "update" ]]; then
 fi
 
 # ---- Install ------------------------------------------------------------------
-EXISTING=$(find_ct_by_hostname)
-if [[ -n "$EXISTING" ]]; then
-  msg_info "Container existiert bereits (ID $EXISTING) — wechsle in den Update-Modus."
-  if [[ "$LOCAL_FILES" == true ]]; then
-    exec bash "$SCRIPT_REF" --update --local
-  else
-    exec bash "$SCRIPT_REF" --update
-  fi
-fi
+# (Die Bestands-Erkennung oben hat einen vorhandenen anwesentwin-CT bereits
+#  in den Update-Modus umgeleitet — hier ist garantiert keiner da.)
 
 [[ -z "$CT_ID" ]] && CT_ID=$(find_free_id)
 msg_info "Nächste freie CT-ID: ${CT_ID} (Scan ab ${ID_SCAN_START})"
@@ -328,13 +346,13 @@ if ${PCT} status "$CT_ID" >/dev/null 2>&1; then
   hn=$(hostname_von "$CT_ID")
   if [[ "${hn,,}" == "${CT_HOSTNAME,,}" ]]; then
     msg_info "Container $CT_ID gehört bereits zu ${APP_TITLE} — wechsle in den Update-Modus."
-    if [[ "$LOCAL_FILES" == true ]]; then exec bash "$SCRIPT_REF" --update --local; else exec bash "$SCRIPT_REF" --update; fi
+    starte_update_neu
   fi
   die "CT $CT_ID existiert bereits (Hostname: ${hn:-unbekannt/gesperrt}, nicht '${CT_HOSTNAME}') — wird nicht angetastet.
        → Der Installer wählt automatisch die nächste freie ID — einfach erneut ausführen:
-           bash $SCRIPT_REF
-       → Alternativ eine feste ID wählen:
-           bash $SCRIPT_REF --id <freie-ID>"
+           bash -c \"\$(wget -qLO - https://raw.githubusercontent.com/${REPO}/${BRANCH}/install/${APP}.sh)\"
+       → Alternativ eine feste ID wählen (Einzeiler mit Argument):
+           bash -c \"\$(wget -qLO - https://raw.githubusercontent.com/${REPO}/${BRANCH}/install/${APP}.sh)\" bash --id <freie-ID>"
 fi
 
 [[ -z "$CT_PASSWORD" ]] && CT_PASSWORD=$(openssl rand -hex 12)
@@ -399,10 +417,10 @@ echo "  Passwort:  ${WEB_PASSWORD}"
 echo "  CT-Root:   ${CT_PASSWORD}"
 echo "  CT-ID:     ${CT_ID}"
 echo "--------------------------------------------------------------"
-echo "  Update:    bash $SCRIPT_REF --update"
-echo "  Backup:    bash $SCRIPT_REF --backup"
-echo "  Status:    bash $SCRIPT_REF --status"
-echo "  Reboot-Test: pct reboot ${CT_ID} && bash $SCRIPT_REF --status"
+echo "  Update:    Einzeiler erneut ausführen (erkennt den Container automatisch)"
+echo "  Backup:    Einzeiler mit Argument --backup ausführen"
+echo "  Status:    pct exec ${CT_ID} -- systemctl is-active ${APP}"
+echo "  Reboot-Test: pct reboot ${CT_ID} && pct exec ${CT_ID} -- systemctl is-active ${APP}"
 echo "=============================================================="
 echo "  Vollständiges Install-Log: $LOGFILE"
 echo "=============================================================="
