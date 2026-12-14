@@ -14,6 +14,7 @@
 #  Optionen:
 #    --local            App-Dateien aus dem Repo-Ordner neben diesem Script
 #    --update           App-Dateien erneuern (DB, Medien, Secrets bleiben)
+#    --passwort         Web-UI-Passwort aus dem CT ausgeben (Env-Datei)
 #    --backup           tar von DB + Medien nach /var/backups
 #    --status           Dienststatus + URL
 #    --uninstall        Container samt Daten entfernen (Rückfrage)
@@ -54,6 +55,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --local) LOCAL_FILES=true; shift ;;
     --update) MODE="update"; shift ;;
+    --passwort) MODE="passwort"; shift ;;
     --backup) MODE="backup"; shift ;;
     --status) MODE="status"; shift ;;
     --uninstall) MODE="uninstall"; shift ;;
@@ -328,6 +330,17 @@ if [[ "$MODE" == "uninstall" ]]; then
   ${PCT} stop "$CT" 2>/dev/null || true
   ${PCT} destroy "$CT"
   msg_ok "Entfernt."
+  exit 0
+fi
+
+# ---- Passwort anzeigen --------------------------------------------------------
+if [[ "$MODE" == "passwort" ]]; then
+  CT=$(find_ct_by_hostname)
+  [[ -z "$CT" ]] && die "Kein Container gefunden."
+  PW=$(${PCT} exec "$CT" -- grep '^ANWESENTWIN_PASSWORD=' "/etc/${APP}/${APP}.env" 2>/dev/null | cut -d= -f2- || true)
+  [[ -n "$PW" ]] || die "Kein ANWESENTWIN_PASSWORD in /etc/${APP}/${APP}.env gefunden (CT $CT)."
+  msg_ok "Web-UI-Passwort (CT $CT): $PW"
+  echo "   Ändern:  pct exec $CT -- bash -c \"sed -i 's/^ANWESENTWIN_PASSWORD=.*/ANWESENTWIN_PASSWORD=<NEU>/' /etc/${APP}/${APP}.env && systemctl restart ${APP}\""
   exit 0
 fi
 
