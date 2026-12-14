@@ -334,12 +334,24 @@ if [[ "$MODE" == "uninstall" ]]; then
 fi
 
 # ---- Passwort anzeigen --------------------------------------------------------
+# Liest das Web-UI-Passwort aus der Env-Datei im CT (damit Anzeige immer zum
+# gespeicherten Wert passt — auch bei Updates, wo das Passwort nie neu erzeugt wird).
+zeige_passwort() { # $1 = CT-ID, $2 = Fallback (optional, z. B. frisch generiert)
+  local ct="$1" fallback="${2:-}" pw
+  pw=$(${PCT} exec "$ct" -- grep '^ANWESENTWIN_PASSWORD=' "/etc/${APP}/${APP}.env" 2>/dev/null | cut -d= -f2- || true)
+  if [[ -n "$pw" ]]; then
+    echo "  Passwort (Web-UI): $pw"
+  elif [[ -n "$fallback" ]]; then
+    echo "  Passwort (Web-UI): $fallback"
+  else
+    echo "  Passwort (Web-UI): (nicht lesbar — mit --passwort erneut versuchen)"
+  fi
+}
+
 if [[ "$MODE" == "passwort" ]]; then
   CT=$(find_ct_by_hostname)
   [[ -z "$CT" ]] && die "Kein Container gefunden."
-  PW=$(${PCT} exec "$CT" -- grep '^ANWESENTWIN_PASSWORD=' "/etc/${APP}/${APP}.env" 2>/dev/null | cut -d= -f2- || true)
-  [[ -n "$PW" ]] || die "Kein ANWESENTWIN_PASSWORD in /etc/${APP}/${APP}.env gefunden (CT $CT)."
-  msg_ok "Web-UI-Passwort (CT $CT): $PW"
+  zeige_passwort "$CT"
   echo "   Ändern:  pct exec $CT -- bash -c \"sed -i 's/^ANWESENTWIN_PASSWORD=.*/ANWESENTWIN_PASSWORD=<NEU>/' /etc/${APP}/${APP}.env && systemctl restart ${APP}\""
   exit 0
 fi
@@ -362,6 +374,7 @@ if [[ "$MODE" == "update" ]]; then
   verifiziere "$CT"
   IP=$(${PCT} exec "$CT" -- hostname -I | awk '{print $1}')
   msg_ok "${APP_TITLE}: http://${IP}:${APP_PORT}"
+  zeige_passwort "$CT"
   exit 0
 fi
 
@@ -445,7 +458,7 @@ echo "=============================================================="
 echo "  ${APP_TITLE} ist installiert"
 echo "--------------------------------------------------------------"
 echo "  Web-UI:    http://${IP}:${APP_PORT}"
-echo "  Passwort:  ${WEB_PASSWORD}"
+zeige_passwort "$CT_ID" "${WEB_PASSWORD}"
 echo "  CT-Root:   ${CT_PASSWORD}"
 echo "  CT-ID:     ${CT_ID}"
 echo "--------------------------------------------------------------"
